@@ -402,17 +402,29 @@ jobs:
       - name: the Go agent image renders, and so does in-process gitops
         run: |
           set -eu
+          agent_grace() {
+            yq 'select(.kind=="Deployment" and .metadata.name=="devops-ai-agent") | .spec.template.spec.terminationGracePeriodSeconds' "$1"
+          }
           go="--set devops-ai-agent.image.repository=nvlannasik/nightjar-agent --set devops-ai-agent.image.tag=sha-0000000 --set devops-ai-agent.dashboard.enabled=false"
           helm template devops-ai charts/devops-ai-stack -n devops-tools \
             -f examples/values-dev.yaml $go > /tmp/go.yaml
           grep -q "image: .*nvlannasik/nightjar-agent:sha-0000000" /tmp/go.yaml
-          grep -q "terminationGracePeriodSeconds: 120" /tmp/go.yaml
+          test "$(agent_grace /tmp/go.yaml)" = 120
           ! grep -q "name: dashboard" /tmp/go.yaml
           ! grep -q "name: GITOPS_MODE" /tmp/go.yaml
           # The TS image, same values minus the Go switches: still renders its dashboard.
           helm template devops-ai charts/devops-ai-stack -n devops-tools \
             -f examples/values-dev.yaml > /tmp/ts.yaml
-          grep -q "terminationGracePeriodSeconds: 120" /tmp/ts.yaml
+          test "$(agent_grace /tmp/ts.yaml)" = 120
+          # The assertion must be able to fail: the worker also renders 120, so it is read
+          # from the agent's own Deployment, and a 60 there has to be seen as 60. Written as
+          # an `if` so `set -e` cannot turn the mismatch into a false green or a red.
+          helm template devops-ai charts/devops-ai-stack -n devops-tools \
+            -f examples/values-dev.yaml --set devops-ai-agent.terminationGracePeriodSeconds=60 > /tmp/grace60.yaml
+          if test "$(agent_grace /tmp/grace60.yaml)" = 120; then
+            echo "NOT CAUGHT: agent grace 60 read as 120"; exit 1
+          fi
+          echo "caught: agent grace 60 is not 120 ($(agent_grace /tmp/grace60.yaml))"
           ! grep -q "nightjar-agent" /tmp/ts.yaml
           helm template devops-ai charts/devops-ai-stack -n devops-tools \
             -f examples/values-dev.yaml $go \
