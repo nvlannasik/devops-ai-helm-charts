@@ -116,6 +116,21 @@ map; a list has no gaps to introduce. Order here IS the index order. */}}
 {{- end -}}
 
 {{/* ---- GitOps ---- */}}
+{{- if $gitops.mode -}}
+  {{- $_ := set $plain "GITOPS_MODE" $gitops.mode -}}
+{{- end -}}
+{{/* in-process: the agent is the GitHub client, so it gets what llm-worker's gitops block
+     renders. A PAT only; the App's three variables go through env/secretEnv. */}}
+{{- if eq ($gitops.mode | default "") "in-process" -}}
+  {{- $_ := merge $plain (dict
+        "GITOPS_REPO" $gitops.repo
+        "GITOPS_BRANCH" $gitops.branch
+        "GITOPS_PATH_PREFIX" $gitops.pathPrefix
+        "GITHUB_API_URL" $gitops.apiUrl) -}}
+  {{- if ($gitops.tokenSecret | default dict).name -}}
+    {{- $_ := set $secrets "GITHUB_TOKEN" (dict "secret" $gitops.tokenSecret.name "key" ($gitops.tokenSecret.key | default "token")) -}}
+  {{- end -}}
+{{- end -}}
 {{- if $gitops.enabled -}}
   {{- $_ := merge $plain (dict
         "GITOPS_REMEDIATION_ENABLED" "true"

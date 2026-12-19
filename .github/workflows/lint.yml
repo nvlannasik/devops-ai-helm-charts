@@ -384,8 +384,45 @@ jobs:
           expect_fail "a certificate issued under a mode that never mounts it" \
             --set global.aws.authMode=instance-profile \
             --set global.aws.certificate.create=true
+          expect_fail "an unknown gitops.mode" \
+            --set devops-ai-agent.gitops.mode=inproc
+          expect_fail "gitops in-process with no repository" \
+            --set devops-ai-agent.gitops.enabled=true \
+            --set devops-ai-agent.gitops.mode=in-process \
+            --set devops-ai-agent.gitops.tokenSecret.name=gh
+          expect_fail "gitops in-process with no GitHub credential" \
+            --set devops-ai-agent.gitops.enabled=true \
+            --set devops-ai-agent.gitops.mode=in-process \
+            --set devops-ai-agent.gitops.repo=o/r
 
           test "$fails" -eq 0
+
+      # The agent image is a swap (TS <-> Go), so both must render. The Go image has no
+      # dashboard, drains for up to 110 s, and (when asked) holds GitHub itself.
+      - name: the Go agent image renders, and so does in-process gitops
+        run: |
+          set -eu
+          go="--set devops-ai-agent.image.repository=nvlannasik/nightjar-agent --set devops-ai-agent.image.tag=sha-0000000 --set devops-ai-agent.dashboard.enabled=false"
+          helm template devops-ai charts/devops-ai-stack -n devops-tools \
+            -f examples/values-dev.yaml $go > /tmp/go.yaml
+          grep -q "image: .*nvlannasik/nightjar-agent:sha-0000000" /tmp/go.yaml
+          grep -q "terminationGracePeriodSeconds: 120" /tmp/go.yaml
+          ! grep -q "name: dashboard" /tmp/go.yaml
+          ! grep -q "name: GITOPS_MODE" /tmp/go.yaml
+          # The TS image, same values minus the Go switches: still renders its dashboard.
+          helm template devops-ai charts/devops-ai-stack -n devops-tools \
+            -f examples/values-dev.yaml > /tmp/ts.yaml
+          grep -q "terminationGracePeriodSeconds: 120" /tmp/ts.yaml
+          ! grep -q "nightjar-agent" /tmp/ts.yaml
+          helm template devops-ai charts/devops-ai-stack -n devops-tools \
+            -f examples/values-dev.yaml $go \
+            --set devops-ai-agent.gitops.enabled=true \
+            --set devops-ai-agent.gitops.mode=in-process \
+            --set devops-ai-agent.gitops.repo=o/r \
+            --set devops-ai-agent.gitops.tokenSecret.name=gh > /tmp/inproc.yaml
+          grep -A1 "name: GITOPS_MODE" /tmp/inproc.yaml | grep -q 'value: "in-process"'
+          grep -A1 "name: GITOPS_REPO" /tmp/inproc.yaml | grep -q 'value: "o/r"'
+          grep -A4 "name: GITHUB_TOKEN" /tmp/inproc.yaml | grep -q "name: gh"
 
       # AWS_AUTH_MODE is a contract with entrypoint.sh inside the images: it is what the
       # script dispatches on, and its own default (iam-anywhere) exits before Node starts

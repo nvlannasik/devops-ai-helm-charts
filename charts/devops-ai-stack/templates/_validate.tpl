@@ -40,6 +40,22 @@ Rules for adding a check here:
      only thing standing between a typo and 3am. */}}
 {{- $agentEnvAll := merge (dict) ($agent.env | default dict) ($agent.secretEnv | default dict) -}}
 {{- $agentGitopsOn := ternary (eq ($agentEnvAll.GITOPS_REMEDIATION_ENABLED | toString) "true") (($agent.gitops | default dict).enabled | default false) (hasKey $agentEnvAll "GITOPS_REMEDIATION_ENABLED") -}}
+{{/* GITOPS_MODE: `env` wins, as in the Deployment. In-process means the agent holds GitHub
+     itself, so every check about the worker's half of the bridge does not apply. */}}
+{{- $agentGitopsMode := $agentEnvAll.GITOPS_MODE | default (($agent.gitops | default dict).mode) | default "" -}}
+{{- if not (has $agentGitopsMode (list "" "worker" "in-process")) -}}
+  {{- fail (printf "\n\ndevops-ai-agent.gitops.mode is %q.\n\nValid values: \"worker\" (llm-worker holds the GitHub credentials, over SQS), \"in-process\" (the agent holds them), or empty (the agent's default, worker).\n" $agentGitopsMode) -}}
+{{- end -}}
+{{- $agentInProc := and $agentGitopsOn (eq $agentGitopsMode "in-process") -}}
+{{- if $agentInProc -}}
+  {{- $ag := $agent.gitops | default dict -}}
+  {{- if not ($agentEnvAll.GITOPS_REPO | default $ag.repo) -}}
+    {{- fail "\n\ndevops-ai-agent.gitops.mode is in-process but gitops.repo is empty.\n\nSet gitops.repo to \"owner/name\" — the only repository the in-process handler may touch.\n" -}}
+  {{- end -}}
+  {{- if not (or ($ag.tokenSecret | default dict).name $agentEnvAll.GITHUB_TOKEN $agentEnvAll.GITHUB_APP_ID) -}}
+    {{- fail "\n\ndevops-ai-agent.gitops.mode is in-process but no GitHub credential is configured.\n\nSet gitops.tokenSecret {name, key} for a PAT, or GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID and GITHUB_APP_PRIVATE_KEY through secretEnv.\n" -}}
+  {{- end -}}
+{{- end -}}
 
 {{/* ---- agent <-> mcp-server: the two halves of the MCP contract ----
 
@@ -201,7 +217,7 @@ nothing in the release can use.
   {{- end -}}
 
   {{/* The GitOps PR flow is a second contract on its own request queue. */}}
-  {{- if $agentGitopsOn -}}
+  {{- if and $agentGitopsOn (not $agentInProc) -}}
     {{- $agentGq := $agentEnv.SQS_GITOPS_REQUEST_QUEUE_NAME | default $gq.gitopsRequestQueue -}}
     {{- $workerGq := $workerEnv.SQS_GITOPS_REQUEST_QUEUE_NAME | default $gq.gitopsRequestQueue -}}
     {{- if not (and $agentGq $workerGq) -}}
@@ -412,7 +428,7 @@ real, or the key valid, is not.
   {{- end -}}
 
   {{/* Same shape, other contract: the worker is the only side holding GitHub creds. */}}
-  {{- if and $agentGitopsOn (not $workerOn) -}}
+  {{- if and $agentGitopsOn (not $agentInProc) (not $workerOn) -}}
     {{- fail "\n\ndevops-ai-agent.gitops.enabled is true, but devops-llm-worker is disabled.\n\nThe agent holds no GitHub credentials by design. It puts PR requests on the GitOps SQS queue and llm-worker — the private-network bridge that does hold them — opens the pull request. With no worker running, every remediation proposal the agent makes is silently dropped.\n\nEither set devops-llm-worker.enabled: true (with its gitops.* values), or set devops-ai-agent.gitops.enabled: false.\n" -}}
   {{- end -}}
 {{- end -}}
@@ -425,7 +441,7 @@ means proposals land on a queue whose consumer cannot act on them.
 */}}
 {{- if and $agentOn $workerOn -}}
   {{- $workerGitops := ($worker.gitops | default dict).enabled | default false -}}
-  {{- if and $agentGitopsOn (not $workerGitops) -}}
+  {{- if and $agentGitopsOn (not $agentInProc) (not $workerGitops) -}}
     {{- fail "\n\ndevops-ai-agent.gitops.enabled is true, but devops-llm-worker.gitops.enabled is false.\n\nThe worker will consume the agent's PR requests without a GITHUB_TOKEN or a GITOPS_REPO to act on them, so every remediation proposal fails at the worker.\n\nSet devops-llm-worker.gitops.enabled: true (with repo and its auth), or turn off gitops.enabled on the agent.\n" -}}
   {{- end -}}
 {{- end -}}

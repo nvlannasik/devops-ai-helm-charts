@@ -110,7 +110,8 @@ slack:
   existingSecret: "devops-agent-secret"
   botTokenKey: "SLACK_BOT_TOKEN"
   signingSecretKey: "SLACK_SIGNING_SECRET"
-  # Socket Mode. Optional — omit the key to run without it.
+  # Socket Mode. Optional here — the TS agent falls back to HTTP mode without it — but the
+  # Go agent (nightjar-agent) is Socket Mode only and will not start without it.
   appTokenKey: "SLACK_APP_TOKEN"
 
 # Alertmanager posts alerts to POST /alert with `Authorization: Bearer <token>`. That
@@ -226,6 +227,20 @@ investigation:
 # ---------------------------------------------------------------------------
 gitops:
   enabled: false
+  # Go agent only (GITOPS_MODE); empty renders no variable, which is "worker" there.
+  #   worker      the agent puts PR requests on the GitOps SQS queue; llm-worker holds GitHub.
+  #   in-process  the agent holds the GitHub credentials itself and opens the PR; no worker
+  #               and no GitOps queue are needed, and the umbrella skips those checks.
+  # The TS agent has no such switch and ignores GITOPS_MODE.
+  mode: ""
+  # in-process only — the same keys llm-worker's gitops block takes. A GitHub App has no
+  # field here: set GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID and GITHUB_APP_PRIVATE_KEY
+  # through `env` / `secretEnv` instead.
+  repo: ""          # "owner/name", the ONLY repo the handler may touch
+  branch: ""
+  pathPrefix: ""
+  apiUrl: ""
+  tokenSecret: {}   # {name: <Secret>, key: token} — a PAT, rendered as GITHUB_TOKEN
   # How long to wait for the worker's dry-run / PR reply.
   timeoutSeconds: 120
   # "Did that actually fix it?" The check is scheduled in Postgres and claimed by whichever
@@ -269,6 +284,11 @@ redis:
   passwordKey: "REDIS_PASSWORD"
 
 # ---------------------------------------------------------------------------
+# NOTE: the Go agent (nightjar-agent) serves no HTML dashboard and listens on nothing here.
+# With that image set `enabled: false` (explicitly — the chart does not sniff the image), or
+# the Service advertises a port that refuses connections. Nothing else routes to it: the
+# Ingress defaults to service.port and takes any other port from its own paths.
+#
 # Read-only incident dashboard, on its own port in the same Pod. This one block drives the
 # container port, the Service port and the env vars — they used to be three values that
 # could disagree.
@@ -389,7 +409,11 @@ readinessProbe:
   failureThreshold: 3
 
 # An investigation in flight should finish rather than be cut off mid-RCA.
-terminationGracePeriodSeconds: 60
+# The Go agent (nightjar) drains for 40 s, may finish an approved MCP write (up to 90 s) and
+# stops at its ShutdownDeadline of 110 s (internal/agent/app/shutdown.go) — this value minus
+# 10 s. Change the two together. The TS agent is fine with 120 too. No preStop hook is
+# rendered, so the whole period is the process's.
+terminationGracePeriodSeconds: 120
 
 updateStrategy:
   type: RollingUpdate

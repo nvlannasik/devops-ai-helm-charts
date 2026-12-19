@@ -57,6 +57,20 @@ Every key, the per-service value objects (`llm.backends`, `writeTools`, the work
 formats), AWS auth modes, the backing-service switches and the two bounds on remediation:
 [docs/VALUES.md](docs/VALUES.md).
 
+## Agent image: TS or Go
+
+The agent subchart renders either `nvlannasik/devops-ai-agent` (TS) or `nvlannasik/nightjar-agent`
+(Go); rollback is an image swap. With the Go image, set explicitly (the chart does not sniff it):
+
+- `devops-ai-agent.dashboard.enabled: false` — the Go agent serves no HTML dashboard, so the port
+  would be advertised and refused.
+- The Slack secret must hold `SLACK_APP_TOKEN` — the Go agent is Socket Mode only (the TS agent fell
+  back to HTTP mode, so the chart still renders it `optional`).
+- `terminationGracePeriodSeconds` is 120: the Go agent's shutdown deadline is 110 s.
+- `devops-ai-agent.gitops.mode` (`worker` | `in-process`, empty = the agent's `worker`) renders
+  `GITOPS_MODE`. `in-process` makes the agent the GitHub client (`gitops.repo`, `tokenSecret`) and
+  drops the worker-side checks.
+
 ## Publishing
 
 Releases are cut by tag. `.github/workflows/release.yml` packages the chart and pushes it
@@ -64,8 +78,8 @@ to GHCR as an OCI artifact when a `v*` tag lands:
 
 ```bash
 # bump version: in charts/devops-ai-stack/Chart.yaml first — the workflow refuses a tag
-# that disagrees with it, because otherwise `v0.8.3` would republish 0.8.2 silently.
-git tag v0.8.3 && git push origin v0.8.3
+# that disagrees with it, because otherwise `v0.9.0` would republish 0.8.3 silently.
+git tag v0.9.0 && git push origin v0.9.0
 ```
 
 The result is `ghcr.io/nvlannasik/charts/devops-ai-stack:<version>`, installable directly:
