@@ -2,7 +2,7 @@ apiVersion: v2
 name: devops-ai-stack
 description: The DevOps AI incident-investigation stack — Slack agent, MCP tool server, and private-LLM SQS worker
 type: application
-version: 0.9.0
+version: 0.10.0
 appVersion: "1.0.0"
 keywords:
   - devops
@@ -29,6 +29,10 @@ dependencies:
   - name: devops-llm-worker
     version: 0.2.0
     condition: devops-llm-worker.enabled
+  # The Nightjar dashboard (nginx + SPA, proxies /api/v1/ to the agent). Off by default.
+  - name: nightjar-dashboard
+    version: 0.1.0
+    condition: nightjar-dashboard.enabled
 
   # Backing services, off by default. The cluster this stack was built for already
   # runs postgresql and redis as their own Flux HelmReleases; turning these on there

@@ -199,3 +199,17 @@ Honours mcp.url for the case where the MCP server runs outside this release.
 {{- printf "http://%s.%s:%v/mcp" $name $ns $port -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+The in-cluster address of the agent, for the dashboard's API_UPSTREAM — derived the same
+way as mcpUrl, and called with the DASHBOARD's context (it is the one that dials), reading
+its own `agent:` block. _validate.tpl checks the three fields against the agent subchart's
+actual Service.
+*/}}
+{{- define "devops-ai.agentUrl" -}}
+{{- $a := .Values.agent | default dict -}}
+{{- $name := $a.serviceName | default "devops-ai-agent" -}}
+{{- $ns := $a.namespace | default .Release.Namespace -}}
+{{- $port := $a.port | default 3000 -}}
+{{- printf "http://%s.%s:%v" $name $ns $port -}}
+{{- end -}}

@@ -159,6 +159,11 @@ devops-ai-agent:
 devops-mcp-server:
   enabled: true
 
+nightjar-dashboard:
+  # Serves the SPA and proxies /api/v1/ to the agent, so it needs devops-ai-agent enabled.
+  # Its API_UPSTREAM is derived from the agent's Service; see the subchart's `agent:` block.
+  enabled: false
+
 devops-llm-worker:
   # Only needed when the agent has a private-llm backend, or when GitOps PR remediation
   # is on. Off by default: an agent on Claude or an OpenAI-compatible endpoint calls out

@@ -71,6 +71,22 @@ The agent subchart renders either `nvlannasik/devops-ai-agent` (TS) or `nvlannas
   `GITOPS_MODE`. `in-process` makes the agent the GitHub client (`gitops.repo`, `tokenSecret`) and
   drops the worker-side checks.
 
+## Dashboard and first admin (0.10.0)
+
+`nightjar-dashboard` is an optional component (`nightjar-dashboard.enabled`, off by default): an
+nginx image (`nvlannasik/nightjar-dashboard`, port 8080, non-root, read-only root with a `/tmp`
+emptyDir) that serves the SPA and proxies `/api/v1/` to the agent. It only makes sense with the Go
+agent, and the chart refuses to render it with the agent disabled.
+
+- `API_UPSTREAM` is derived (`devops-ai.agentUrl`) from the dashboard's `agent:` block
+  (`serviceName`, `namespace`, `port`), which `_validate.tpl` checks against the agent's real Service.
+  It is never written by hand.
+- `/` on a host belongs to the dashboard's Ingress **or** the agent's, never both; two Ingresses
+  claiming one host with path `/` fail the render.
+- `devops-ai-agent.adminSecret: {name, usernameKey, passwordKey}` (keys default to `username` and
+  `password`) renders `NIGHTJAR_ADMIN_USERNAME` / `NIGHTJAR_ADMIN_PASSWORD` from that Secret, both
+  `optional`. Empty `name` renders neither.
+
 ## Publishing
 
 Releases are cut by tag. `.github/workflows/release.yml` packages the chart and pushes it

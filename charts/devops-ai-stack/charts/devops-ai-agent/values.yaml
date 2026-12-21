@@ -315,6 +315,16 @@ dashboard:
   tracingUiUrl: ""
 
 # ---------------------------------------------------------------------------
+# The Secret the Go agent seeds its first admin from (NIGHTJAR_ADMIN_USERNAME / _PASSWORD).
+# Empty name renders neither. `optional`: a missing Secret must not stop the Pod, since an
+# admin that already exists needs no seed.
+# ---------------------------------------------------------------------------
+adminSecret:
+  name: ""
+  usernameKey: "username"
+  passwordKey: "password"
+
+# ---------------------------------------------------------------------------
 # Escape hatches. Anything set in `env` WINS over the blocks above: the chart skips a
 # derived variable whose name is already present here. A map, not a list, so a Kustomize
 # overlay can patch one key without replacing every other.

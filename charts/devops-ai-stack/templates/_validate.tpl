@@ -718,4 +718,42 @@ up a hostname that does not resolve.
   {{- end -}}
 {{- end -}}
 
+{{/* ---- dashboard <-> agent: it proxies /api/v1/ to the agent ---- */}}
+{{- $dash := index .Values "nightjar-dashboard" | default dict -}}
+{{- if $dash.enabled -}}
+  {{- if not $agentOn -}}
+    {{- fail "\n\nnightjar-dashboard.enabled is true but devops-ai-agent is disabled.\n\nThe dashboard proxies to the agent; enable devops-ai-agent, or turn the dashboard off.\n" -}}
+  {{- end -}}
+  {{- $dAgent := $dash.agent | default dict -}}
+  {{- $target := $dAgent.serviceName | default "devops-ai-agent" -}}
+  {{- $actual := $agent.fullnameOverride | default "" -}}
+  {{- if and $actual (ne $target $actual) -}}
+    {{- fail (printf "\n\nThe dashboard is pointed at an agent Service that this release does not create.\n\n  nightjar-dashboard.agent.serviceName   = %q   # what the dashboard dials\n  devops-ai-agent.fullnameOverride       = %q   # what the Service is called\n\nSet them to the same name.\n" $target $actual) -}}
+  {{- end -}}
+  {{- $dPort := $dAgent.port | default 3000 -}}
+  {{- $aPort := ($agent.service | default dict).port | default 3000 -}}
+  {{- if ne ($dPort | toString) ($aPort | toString) -}}
+    {{- fail (printf "\n\nAgent port mismatch.\n\n  nightjar-dashboard.agent.port   = %v   # what the dashboard dials\n  devops-ai-agent.service.port    = %v   # what the Service listens on\n\nThe dashboard's API_UPSTREAM is built from its own value, so these must agree.\n" $dPort $aPort) -}}
+  {{- end -}}
+  {{/* `/` on one host is the dashboard's OR the agent's. Two Ingresses claiming it leave the
+       controller to pick one, and the other answers nothing. */}}
+  {{- $dIng := $dash.ingress | default dict -}}
+  {{- $aIng := $agent.ingress | default dict -}}
+  {{- if and $dIng.enabled $aIng.enabled -}}
+    {{- range $dh := ($dIng.hosts | default list) -}}
+      {{- range $dp := ($dh.paths | default list) -}}
+        {{- if eq ($dp.path | default "/") "/" -}}
+          {{- range $ah := ($aIng.hosts | default list) -}}
+            {{- range $ap := ($ah.paths | default list) -}}
+              {{- if and (eq $ah.host $dh.host) (eq ($ap.path | default "/") "/") -}}
+                {{- fail (printf "\n\nTwo Ingresses claim host %q with path /.\n\nThe dashboard and the agent cannot both own `/` on one host. Give the dashboard the host and the agent its own (or a sub-path), or turn one Ingress off.\n" $dh.host) -}}
+              {{- end -}}
+            {{- end -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
 {{- end -}}

@@ -83,6 +83,11 @@ Service is rendered from. */}}
     {{- $_ := set $secrets "SLACK_APP_TOKEN" (dict "secret" $slack.existingSecret "key" $slack.appTokenKey "optional" true) -}}
   {{- end -}}
 {{- end -}}
+{{- $admin := .Values.adminSecret | default dict -}}
+{{- if $admin.name -}}
+  {{- $_ := set $secrets "NIGHTJAR_ADMIN_USERNAME" (dict "secret" $admin.name "key" ($admin.usernameKey | default "username") "optional" true) -}}
+  {{- $_ := set $secrets "NIGHTJAR_ADMIN_PASSWORD" (dict "secret" $admin.name "key" ($admin.passwordKey | default "password") "optional" true) -}}
+{{- end -}}
 {{- $webhook := .Values.alertWebhook | default dict -}}
 {{- if and $webhook.existingSecret $webhook.tokenKey -}}
   {{- $_ := set $secrets "ALERT_WEBHOOK_TOKEN" (dict "secret" $webhook.existingSecret "key" $webhook.tokenKey) -}}

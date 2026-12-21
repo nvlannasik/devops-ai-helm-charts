@@ -542,3 +542,80 @@ jobs:
             grep -nE 'AWS_|CERT_PATH|aws-workload-cert' /tmp/mcp.yaml
             exit 1
           fi
+
+      # The dashboard proxies /api/v1/ to the agent, so its upstream must be the agent's
+      # real Service address, derived and never written. Read from the dashboard's OWN
+      # Deployment: the agent renders a lookalike env block, and a grep over the whole
+      # render would pass on that.
+      - name: the dashboard component
+        run: |
+          set -eu
+          dash() {
+            yq "select(.kind==\"Deployment\" and .metadata.name==\"nightjar-dashboard\") | $2" "$1"
+          }
+          helm template devops-ai charts/devops-ai-stack -n devops-tools \
+            -f examples/values-dev.yaml --set nightjar-dashboard.enabled=true > /tmp/dash.yaml
+          test "$(dash /tmp/dash.yaml '.spec.template.spec.containers[0].env[] | select(.name=="API_UPSTREAM") | .value')" = "http://devops-ai-agent.devops-tools:3000"
+          test "$(dash /tmp/dash.yaml '.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem')" = true
+          test "$(dash /tmp/dash.yaml '.spec.template.spec.containers[0].ports[0].containerPort')" = 8080
+          test "$(dash /tmp/dash.yaml '.spec.template.spec.volumes[] | select(.name=="tmp") | has("emptyDir")')" = true
+          test "$(dash /tmp/dash.yaml '.spec.template.spec.containers[0].volumeMounts[] | select(.mountPath=="/tmp") | .name')" = tmp
+          # Off by default: a release that never asked for it renders none.
+          helm template devops-ai charts/devops-ai-stack -n devops-tools \
+            -f examples/values-dev.yaml > /tmp/nodash.yaml
+          ! grep -q "nightjar-dashboard" /tmp/nodash.yaml
+          # The assertion must be able to fail: a renamed agent Service changes the URL.
+          helm template devops-ai charts/devops-ai-stack -n devops-tools \
+            -f examples/values-dev.yaml --set nightjar-dashboard.enabled=true \
+            --set nightjar-dashboard.agent.port=3100 --set devops-ai-agent.service.port=3100 > /tmp/dash2.yaml
+          test "$(dash /tmp/dash2.yaml '.spec.template.spec.containers[0].env[] | select(.name=="API_UPSTREAM") | .value')" = "http://devops-ai-agent.devops-tools:3100"
+
+      # adminSecret names the Secret the Go agent seeds its first admin from. Scoped to the
+      # agent's Deployment: only it may carry these.
+      - name: the agent's first-admin Secret
+        run: |
+          set -eu
+          envof() {
+            yq "select(.kind==\"Deployment\" and .metadata.name==\"devops-ai-agent\") | .spec.template.spec.containers[0].env[] | select(.name==\"$2\") | $3" "$1"
+          }
+          helm template devops-ai charts/devops-ai-stack -n devops-tools \
+            -f examples/values-dev.yaml --set devops-ai-agent.adminSecret.name=nightjar-admin > /tmp/admin.yaml
+          for v in NIGHTJAR_ADMIN_USERNAME NIGHTJAR_ADMIN_PASSWORD; do
+            test "$(envof /tmp/admin.yaml $v .valueFrom.secretKeyRef.name)" = nightjar-admin
+            test "$(envof /tmp/admin.yaml $v .valueFrom.secretKeyRef.optional)" = true
+          done
+          test "$(envof /tmp/admin.yaml NIGHTJAR_ADMIN_USERNAME .valueFrom.secretKeyRef.key)" = username
+          test "$(envof /tmp/admin.yaml NIGHTJAR_ADMIN_PASSWORD .valueFrom.secretKeyRef.key)" = password
+          helm template devops-ai charts/devops-ai-stack -n devops-tools \
+            -f examples/values-dev.yaml > /tmp/noadmin.yaml
+          ! grep -q "NIGHTJAR_ADMIN" /tmp/noadmin.yaml
+
+      - name: the dashboard validations fire
+        run: |
+          set -u
+          fails=0
+          expect_fail() {
+            desc="$1"; shift
+            if helm template t charts/devops-ai-stack \
+                 --set devops-ai-agent.mcp.authToken=ci \
+                 --set devops-mcp-server.mcp.authToken=ci "$@" >/dev/null 2>&1; then
+              echo "NOT CAUGHT: $desc"
+              fails=$((fails + 1))
+            else
+              echo "caught: $desc"
+            fi
+          }
+          expect_fail "dashboard without the agent" \
+            --set nightjar-dashboard.enabled=true --set devops-ai-agent.enabled=false
+          # Both on one host and `/`: whichever the controller picks, the other is dead.
+          expect_fail "two Ingresses on one host and /" \
+            --set nightjar-dashboard.enabled=true \
+            --set nightjar-dashboard.ingress.enabled=true \
+            --set 'nightjar-dashboard.ingress.hosts[0].host=a.example' \
+            --set 'nightjar-dashboard.ingress.hosts[0].paths[0].path=/' \
+            --set devops-ai-agent.ingress.enabled=true \
+            --set 'devops-ai-agent.ingress.hosts[0].host=a.example' \
+            --set 'devops-ai-agent.ingress.hosts[0].paths[0].path=/'
+          expect_fail "the dashboard dials a Service the agent does not have" \
+            --set nightjar-dashboard.enabled=true --set nightjar-dashboard.agent.port=3100
+          test "$fails" -eq 0

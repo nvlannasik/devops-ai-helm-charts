@@ -1,0 +1,6 @@
+apiVersion: v2
+name: nightjar-dashboard
+description: The Nightjar dashboard — an nginx image serving the React SPA and proxying /api/v1/ to the agent
+type: application
+version: 0.1.0
+appVersion: "latest"

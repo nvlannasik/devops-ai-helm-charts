@@ -1,0 +1,69 @@
+# The Nightjar dashboard: static SPA plus a proxy for /api/v1/ to the agent. Off in the
+# umbrella's values; it only makes sense next to the Go agent.
+
+enabled: true
+
+nameOverride: ""
+# Not release-prefixed, like the other workloads.
+fullnameOverride: "nightjar-dashboard"
+
+replicaCount: 1
+
+image:
+  registry: docker.io
+  repository: nvlannasik/nightjar-dashboard
+  tag: ""          # defaults to .Chart.AppVersion
+  digest: ""       # wins over tag when set
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Where the agent is. API_UPSTREAM is DERIVED from these (devops-ai.agentUrl), never
+# written; _validate.tpl checks them against the agent subchart's real Service.
+agent:
+  serviceName: "devops-ai-agent"
+  namespace: ""    # defaults to the release namespace
+  port: 3000
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+# `/` on a host belongs to this OR the agent's Ingress, never both (_validate.tpl).
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  #  - host: nightjar.example.com
+  #    paths:
+  #      - path: /
+  #        pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# nginx-unprivileged writes only under /tmp (an emptyDir below), so the root can be read-only.
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  runAsNonRoot: true
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []

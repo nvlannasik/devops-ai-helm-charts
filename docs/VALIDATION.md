@@ -22,6 +22,9 @@ So the chart's real payload is `templates/_validate.tpl`. It refuses to render w
 - the MCP server names a tracing backend it does not implement, or `kubeconfig` auth with
   no kubeconfig, or in-cluster auth with its ServiceAccount token unmounted
 - the SQS request, response, or GitOps queue names differ between agent and worker
+- the dashboard (`nightjar-dashboard`) is enabled while the agent is disabled, dials an agent
+  Service name or port the agent does not have, or its Ingress and the agent's both claim
+  one host with path `/` (since 0.10.0)
 - the agent has a `private-llm` backend but the worker is disabled — nothing would ever
   answer those messages. A backend marked `externalWorker: true` does not count: an
   llm-worker outside the release answers it (since 0.8.3; 0.8.2 refused to install)
